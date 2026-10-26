@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { initialNotebook } from '../../data'
 import type { ImageAsset,Notebook } from '../../types'
 import { attachDirectNotebook,migrateLegacyDirectNotebook,readSyncNotebook,switchDirectSpace,transactDirectNotebook } from '../../store'
-import { attachDirect,resolveDirectConflict } from './model'
+import { attachDirect,resolveDirectConflict,resolveDirectConflictVersion } from './model'
 import { canonical,clone,connectionKey,decodeConnection,parseConnectionInfo,type ConnectionInfo } from './protocol'
 import { DirectRunner } from './engine'
 import { bootstrapDirect,checkDirectCredentials,directError,directInvoke,DirectError,joinDirect,nativeDirectTransport,readDirectConnections,saveDirectCredentials } from './client'
@@ -10,6 +10,7 @@ import { bootstrapDirect,checkDirectCredentials,directError,directInvoke,DirectE
 export type DirectPhase='unavailable'|'disconnected'|'checking'|'ready'|'initializing'|'preview'|'syncing'|'offline'|'paused'|'error'
 export type DirectPreview={local:number;remote:number;images:number;switching:boolean;migration:boolean}
 type State={phase:DirectPhase;busy:boolean;appId:string;credentialReady:boolean;connection?:ConnectionInfo;pendingConnection?:ConnectionInfo;connections:ConnectionInfo[];preview?:DirectPreview;error?:{code:string;message:string}}
+export type DirectCloudState=State
 export const useDirectCloud=create<State>(()=>({phase:'disconnected',busy:false,appId:'',credentialReady:false,connections:[]}))
 let active:Promise<void>|undefined,generation=0,runner:DirectRunner|undefined
 const getRunner=()=>runner??=new DirectRunner(nativeDirectTransport(),{read:readSyncNotebook,commit:transactDirectNotebook})
@@ -94,4 +95,5 @@ export async function downloadDirectImage(image:ImageAsset){
   try{await getRunner().downloadOne([...hashes][0])}catch(e){report(e);throw directError(e)}
 }
 export function chooseDirectConflict(key:string,choice:'local'|'remote'|'both'){return action('syncing',async check=>{await transactDirectNotebook(n=>resolveDirectConflict(n,key,choice));check();await getRunner().run();check();useDirectCloud.setState({phase:'ready'})})}
+export function chooseDirectVersion(key:string,head:string,keepAll=false){return action('syncing',async check=>{await transactDirectNotebook(n=>resolveDirectConflictVersion(n,key,head,keepAll));check();await getRunner().run();check();useDirectCloud.setState({phase:'ready'})})}
 export function directDiagnostics(){const n=readSyncNotebook();return {protocol:1,provider:'feishu-direct',phase:useDirectCloud.getState().phase,pending:n.byoc?.outbox.length??0,conflicts:n.byoc?.conflicts.length??0,missingParents:n.byoc?.missingParents.length??0,errorCode:useDirectCloud.getState().error?.code}}

@@ -54,7 +54,7 @@ export function App() {
   const [captureFocus, setCaptureFocus] = useState<string>()
   const addTypedCaptures = useNotebook((state) => state.addTypedCaptures)
   const inboxCount = useNotebook((state) => state.items.filter((item) => item.status === 'inbox').length)
-  const cloudEnabled = useNotebook((state) => Boolean(state.sync))
+  const cloudEnabled = useNotebook((state) => Boolean(state.sync || state.byoc))
   const pendingImport = importQueue[0]
 
   const captureAssets = useCallback(async (images: ImageAsset[], skipped = 0) => {

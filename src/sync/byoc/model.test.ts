@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { initialNotebook } from '../../data'
 import type { Notebook, Mistake } from '../../types'
-import { attachDirect, prepareDirectCommit, mergeDirectOperations, resolveDirectConflict, parseOperation } from './model'
+import { attachDirect, prepareDirectCommit, mergeDirectOperations, resolveDirectConflict, resolveDirectConflictVersion, parseOperation } from './model'
 import { hashJson } from './codec'
 const conn = { version: 1 as const, region: 'feishu-cn' as const, appId: 'cli_example123', libraryId: '11111111-1111-4111-8111-111111111111', appToken: 'bascnExample123', tables: { operations: 'tblOperations123', manifest: 'tblManifest123' } }
 const item: Mistake = { id: 'local-q', status: 'ready', exam: '', subject: '', chapter: '', question: '题干', questionType: 'choice', answer: '', choice: { mode: 'single', options: [{ id: 'A', label: 'A', text: 'π/12' }], correctOptionIds: [] }, images: [], cause: '', note: '', tags: [], createdAt: '2026-01-01', updatedAt: '2026-01-01', schedule: { due: '2026-01-01', stability: 1, difficulty: 5, reps: 0, lapses: 0 } }
@@ -75,5 +75,11 @@ describe('immutable direct synchronization', () => {
     const n=attachDirect({...structuredClone(initialNotebook),items:[{...structuredClone(item),images:[{id:'i',name:'原图',dataUrl:'data:image/png;base64,YWJj',rotation:0,annotations:[]}]}]},conn,'device-a')
     const remote=mergeDirectOperations(attachDirect(structuredClone(initialNotebook),conn,'device-b'),n.byoc.outbox)
     expect(remote.items[0].images[0].cloudAssetHash).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  })
+  it('uses the exact displayed branch selected by its immutable head ID',()=>{
+    const base=local(),a=edit(base,'本机'),b=edit({...structuredClone(base),byoc:{...structuredClone(base.byoc),deviceId:'device-b'}},'明确选择的远端版本')
+    const merged=mergeDirectOperations(a,b.byoc.outbox),key=merged.byoc.conflicts[0].key,head=b.byoc.outbox.at(-1)!.id
+    const resolved=resolveDirectConflictVersion(merged,key,head)
+    expect(resolved.items[0].note).toBe('明确选择的远端版本');expect(resolved.byoc.conflicts).toHaveLength(0)
   })
 })

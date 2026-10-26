@@ -168,9 +168,15 @@ export function resolveDirectConflict(notebook: Notebook,key:string,choice:'loca
   const localVersion=versions.find(v=>canonical(v.change.payload)===canonical(local?.payload))??versions[0]
   const remoteVersion=versions.find(v=>v.head!==localVersion.head)!
   const selected=choice==='remote'?remoteVersion:localVersion
+  return resolveDirectConflictVersion(n,key,selected.head,choice==='both')
+}
+export function resolveDirectConflictVersion(notebook:Notebook,key:string,head:string,keepAll=false):DirectNotebook {
+  const n=clone(notebook) as DirectNotebook,versions=conflictVersions(n,key),selected=versions.find(v=>v.head===head)
+  if(versions.length<2||!selected)throw Error('DIRECT_CONFLICT_MISSING')
+  if(keepAll&&selected.change.kind!=='question')throw Error('DIRECT_CANNOT_DUPLICATE')
   const changes=[{...clone(selected.change),parents:versions.map(v=>v.head)}]
-  if(choice==='both') {
-    for(const version of versions.filter(v=>v.head!==localVersion.head)){const copy=clone(version.change);copy.id=crypto.randomUUID();copy.parents=[];copy.payload.id=crypto.randomUUID();changes.push(copy)}
+  if(keepAll) {
+    for(const version of versions.filter(v=>v.head!==selected.head)){const copy=clone(version.change);copy.id=crypto.randomUUID();copy.parents=[];copy.payload.id=crypto.randomUUID();changes.push(copy)}
   }
   return addOperation(n,changes)
 }
