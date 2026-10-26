@@ -107,14 +107,16 @@ export class DirectRunner {
     }
   }
   async downloadAll(){
-    const {key,connection}=this.scope()
-    for(const [hash,mime] of requiredImageHashes(this.storage.read())){
-      this.guard(key);const state=this.storage.read().byoc!;if(state.assetCache[hash])continue
-      const ref=state.blobRefs[hash];if(!ref||ref.mime!==mime)throw new DirectError('BLOB_MISSING','云端原图记录缺失，请重新同步或从备份恢复。')
-      const bytes=await this.bytes(connection,ref,key)
-      let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
-      const dataUrl=`data:${mime};base64,${btoa(binary)}`
-      await this.commit(key,n=>mergeDirectOperations({...n,byoc:{...n.byoc,assetCache:{...n.byoc.assetCache,[hash]:dataUrl}}},[]))
-    }
+    for(const hash of requiredImageHashes(this.storage.read()).keys())await this.downloadOne(hash)
+  }
+  async downloadOne(hash:string){
+    const {key,connection}=this.scope(),state=this.storage.read().byoc!,mime=requiredImageHashes(this.storage.read()).get(hash)
+    if(!mime)throw new DirectError('BLOB_MISSING','当前题库未引用这张原图。')
+    if(state.assetCache[hash])return
+    const ref=state.blobRefs[hash];if(!ref||ref.mime!==mime)throw new DirectError('BLOB_MISSING','云端原图记录缺失，请重新同步或从备份恢复。')
+    const bytes=await this.bytes(connection,ref,key)
+    let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
+    const dataUrl=`data:${mime};base64,${btoa(binary)}`
+    await this.commit(key,n=>mergeDirectOperations({...n,byoc:{...n.byoc,assetCache:{...n.byoc.assetCache,[hash]:dataUrl}}},[]))
   }
 }

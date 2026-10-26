@@ -19,7 +19,7 @@ export function sha256(bytes: Uint8Array): string {
   return h.map(v => (v>>>0).toString(16).padStart(8,'0')).join('')
 }
 export const hashJson = (v: unknown) => sha256(new TextEncoder().encode(canonical(v)))
-export type WireImage = Omit<ImageAsset,'dataUrl'> & { blobHash: string; mime: string }
+export type WireImage = Omit<ImageAsset,'dataUrl'|'cloudAssetHash'> & { blobHash: string; mime: string }
 const imageDigests = new Map<string,{mime:string;hash:string}>()
 let digestCacheChars=0
 export function imageBytes(dataUrl: string): { bytes: Uint8Array; mime: string; base64: string } {
@@ -31,7 +31,7 @@ export function imageBytes(dataUrl: string): { bytes: Uint8Array; mime: string; 
   return { bytes, mime: m[1].replace('image/jpg','image/jpeg'), base64: m[2] }
 }
 export function packImage(image: ImageAsset): WireImage {
-  const {dataUrl,...metadata}=image
+  const {dataUrl,cloudAssetHash:_,...metadata}=image
   let digest=imageDigests.get(dataUrl)
   if(!digest){
     const {bytes,mime}=imageBytes(dataUrl);digest={mime,hash:sha256(bytes)}

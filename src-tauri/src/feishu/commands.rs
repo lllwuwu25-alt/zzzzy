@@ -14,6 +14,11 @@ fn tokens() -> &'static TokenCache {
     static TOKENS: OnceLock<TokenCache> = OnceLock::new();
     TOKENS.get_or_init(TokenCache::default)
 }
+#[tauri::command]
+pub fn feishu_device_id(app: tauri::AppHandle, seed: String) -> Result<String, Failure> {
+    crate::license::require_write(&app).map_err(Failure::local)?;
+    storage::device_id(&storage::directory(&app)?, &seed)
+}
 fn context(app: &tauri::AppHandle, app_id: &str) -> Result<(String, NativeHttp), Failure> {
     crate::license::require_write(app).map_err(Failure::local)?;
     policy::app_id(app_id).map_err(Failure::local)?;

@@ -57,6 +57,8 @@ export type ImageAsset = {
   sourceHeight?: number
   recognizedText?: string
   recognizedAt?: string
+  /** Derived local pointer for fetching the exact original, not an editable field. */
+  cloudAssetHash?: string
 }
 
 export type ReviewSettings = {

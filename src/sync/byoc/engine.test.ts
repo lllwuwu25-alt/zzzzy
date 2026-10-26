@@ -52,6 +52,12 @@ describe('native-direct sync loop',()=>{
     const b=storage(attachDirect(structuredClone(initialNotebook),c,'device-b')),runner=new DirectRunner(server,b);await runner.run();server.corruptDownload=true
     await expect(runner.downloadAll()).rejects.toMatchObject({code:'BLOB_HASH_MISMATCH'});expect(b.read().items[0].images[0].dataUrl).toBe('data:image/png;base64,')
   })
+  it('can fetch a specific original without downloading unrelated images',async()=>{
+    const server=new MemoryFeishu(),a=storage(source());await new DirectRunner(server,a).run()
+    const b=storage(attachDirect(structuredClone(initialNotebook),c,'device-b')),runner=new DirectRunner(server,b);await runner.run()
+    const hash=(Object.values(b.read().byoc!.operations).flatMap(op=>op.changes).find(c=>c.kind==='question')!.payload.images as Array<{blobHash:string}>)[0].blobHash
+    await runner.downloadOne(hash);expect(b.read().items[0].images[0].dataUrl).toBe(png)
+  })
   it('does not report success when an operation references an absent image registry row',async()=>{
     const server=new MemoryFeishu(),a=storage(source());await new DirectRunner(server,a).run();server.rows=server.rows.filter(r=>r.kind==='operation')
     const b=storage(attachDirect(structuredClone(initialNotebook),c,'device-b'))

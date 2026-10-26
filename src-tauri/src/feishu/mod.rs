@@ -4,6 +4,7 @@ pub mod commands;
 mod credentials;
 mod media;
 mod policy;
+pub(crate) use policy::ConnectionInfo;
 mod storage;
 use credentials::{NativeVault, Vault};
 #[derive(serde::Serialize)]

@@ -11,6 +11,11 @@ fn prepare_backup(contents: &str) -> Result<String, String> {
     for key in ["version", "workspaceName", "items", "reviews", "taxonomy", "reviewSettings", "workspaceUpdatedAt"] {
         if let Some(value) = source.get(key) { output.insert(key.to_owned(), value.clone()); }
     }
+    if let Some(value)=source.get("feishuConnection") {
+        let connection:crate::feishu::ConnectionInfo=serde_json::from_value(value.clone()).map_err(|_|"飞书连接信息无效或含非公开字段，未导出。")?;
+        connection.validate()?;
+        output.insert("feishuConnection".into(),serde_json::to_value(connection).map_err(|_|"无法编码连接信息")?);
+    }
     serde_json::to_string_pretty(&output).map_err(|_| "无法生成备份".into())
 }
 fn resolved(path: &Path) -> Result<PathBuf, String> {
@@ -60,6 +65,15 @@ pub async fn export_notebook_backup(app: tauri::AppHandle, contents: String) -> 
     #[cfg(not(target_os = "android"))]
     save(&app, &prepare_backup(&contents)?, "错题本完整备份.json")
 }
+#[tauri::command]
+pub async fn export_feishu_connection(app:tauri::AppHandle,connection:crate::feishu::ConnectionInfo)->Result<Option<String>,String>{
+    connection.validate()?;
+    let contents=serde_json::to_string_pretty(&connection).map_err(|_|"连接信息无法导出")?;
+    #[cfg(target_os="android")]
+    {return crate::android::export_json(&app,&contents,"错题本飞书连接.ctb-feishu.json").await;}
+    #[cfg(not(target_os="android"))]
+    save(&app,&contents,"错题本飞书连接.ctb-feishu.json")
+}
 
 #[cfg(test)]
 mod tests {
@@ -87,5 +101,13 @@ mod tests {
         write_export(&destination, "replacement").unwrap();
         assert_eq!(std::fs::read_to_string(destination).unwrap(), "replacement");
         std::fs::remove_dir_all(directory).unwrap();
+    }
+    #[test]
+    fn backup_preserves_only_valid_public_feishu_locator() {
+        let mut source=json!({"version":1,"workspaceName":"test","items":[],"reviews":[],"taxonomy":{"exams":[]},"feishuConnection":{"version":1,"region":"feishu-cn","appId":"cli_example123","libraryId":"11111111-1111-4111-8111-111111111111","appToken":"bascnExample123","tables":{"operations":"tblOperations123","manifest":"tblManifest123"}}});
+        let backup:Value=serde_json::from_str(&prepare_backup(&source.to_string()).unwrap()).unwrap();
+        assert_eq!(backup["feishuConnection"]["appId"],"cli_example123");
+        source["feishuConnection"]["secret"]=json!("must-not-export");
+        assert!(prepare_backup(&source.to_string()).is_err());
     }
 }

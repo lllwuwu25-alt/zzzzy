@@ -66,4 +66,14 @@ describe('immutable direct synchronization', () => {
     expect(()=>prepareDirectCommit(rated,{...rated,reviews:rated.reviews.map(r=>({...r,answerText:'篡改'}))})).toThrow('DIRECT_REVIEW_IMMUTABLE')
     expect(prepareDirectCommit(rated,{...rated,reviews:[]}).reviews).toHaveLength(0)
   })
+  it('retains every branch when more than two devices choose to keep all versions',()=>{
+    const base=local(),a=edit(base,'甲'),b=edit({...structuredClone(base),byoc:{...structuredClone(base.byoc),deviceId:'device-b'}},'乙'),c=edit({...structuredClone(base),byoc:{...structuredClone(base.byoc),deviceId:'device-c'}},'丙')
+    const merged=mergeDirectOperations(mergeDirectOperations(a,b.byoc.outbox),c.byoc.outbox),resolved=resolveDirectConflict(merged,merged.byoc.conflicts[0].key,'both')
+    expect(resolved.items.map(q=>q.note).sort()).toEqual(['丙','乙','甲'])
+  })
+  it('keeps an unambiguous source hash on materialized cloud images',()=>{
+    const n=attachDirect({...structuredClone(initialNotebook),items:[{...structuredClone(item),images:[{id:'i',name:'原图',dataUrl:'data:image/png;base64,YWJj',rotation:0,annotations:[]}]}]},conn,'device-a')
+    const remote=mergeDirectOperations(attachDirect(structuredClone(initialNotebook),conn,'device-b'),n.byoc.outbox)
+    expect(remote.items[0].images[0].cloudAssetHash).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  })
 })

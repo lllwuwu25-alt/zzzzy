@@ -122,3 +122,22 @@ pub fn register(app: &tauri::AppHandle, c: &ConnectionInfo) -> Result<(), Failur
     }
     Ok(())
 }
+pub fn device_id(directory: &Path, seed: &str) -> Result<String, Failure> {
+    if !super::policy::uuid(seed) {
+        return Err(Failure::new("INVALID_DEVICE", "设备标识格式无效。", false));
+    }
+    let _lock = lock(&directory.join("device.lock"))?;
+    let target = directory.join("device.json");
+    if let Some(id) = read::<String>(&target)? {
+        if !super::policy::uuid(&id) {
+            return Err(Failure::new(
+                "INVALID_DEVICE",
+                "本机设备标识损坏，请先导出备份；未自动重置身份。",
+                false,
+            ));
+        }
+        return Ok(id);
+    }
+    write(&target, &seed.to_owned())?;
+    Ok(seed.into())
+}

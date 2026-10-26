@@ -57,9 +57,9 @@ function snapshot(n: Notebook, s: DirectState): EntityChange[] {
     const images=q.images.map(image=> {
       if(image.dataUrl===placeholder) {
         const key=`question:${idFor(s,'question',q.id)}`
-        const old=(s.heads[key]??[]).flatMap(id=>s.operations[id].changes).filter(c=>changeKey(c)===key).flatMap(c=>Array.isArray(c.payload.images)?c.payload.images:[]).find(i=>record(i) && i.id===image.id && typeof i.blobHash==='string')
+        const old=(s.heads[key]??[]).flatMap(id=>s.operations[id].changes).filter(c=>changeKey(c)===key).flatMap(c=>Array.isArray(c.payload.images)?c.payload.images:[]).find(i=>record(i) && i.id===image.id && typeof i.blobHash==='string' && (!image.cloudAssetHash||i.blobHash===image.cloudAssetHash))
         if(!record(old)) throw Error('DIRECT_IMAGE_MISSING')
-        const {dataUrl:_,...metadata}=clone(image);return {...metadata,blobHash:old.blobHash,mime:old.mime} as WireImage
+        const {dataUrl:_,cloudAssetHash:__,...metadata}=clone(image);return {...metadata,blobHash:old.blobHash,mime:old.mime} as WireImage
       }
       const packed=packImage(image); s.assetCache[packed.blobHash]=image.dataUrl; return packed
     })
@@ -147,7 +147,7 @@ function applyChange(n: DirectNotebook,c: EntityChange): void {
   const p=clone(c.payload), s=n.byoc
   if(c.kind==='question') {
     const id=localFor(s,'question',c.id,String(p.id??c.id))
-    const images=(p.images as WireImage[]).map(image=>{const {blobHash,mime:_,...metadata}=image;return {...metadata,dataUrl:s.assetCache[blobHash]??placeholder}})
+    const images=(p.images as WireImage[]).map(image=>{const {blobHash,mime:_,...metadata}=image;return {...metadata,cloudAssetHash:blobHash,dataUrl:s.assetCache[blobHash]??placeholder}})
     const q={...p,id,images} as Mistake
     if(c.deleted) { q.status='trashed';q.deletedAt=q.deletedAt??q.updatedAt }
     const index=n.items.findIndex(q=>q.id===id); if(index<0)n.items.push(q);else n.items[index]=q
@@ -170,7 +170,7 @@ export function resolveDirectConflict(notebook: Notebook,key:string,choice:'loca
   const selected=choice==='remote'?remoteVersion:localVersion
   const changes=[{...clone(selected.change),parents:versions.map(v=>v.head)}]
   if(choice==='both') {
-    const copy=clone(remoteVersion.change);copy.id=crypto.randomUUID();copy.parents=[];copy.payload.id=crypto.randomUUID();changes.push(copy)
+    for(const version of versions.filter(v=>v.head!==localVersion.head)){const copy=clone(version.change);copy.id=crypto.randomUUID();copy.parents=[];copy.payload.id=crypto.randomUUID();changes.push(copy)}
   }
   return addOperation(n,changes)
 }

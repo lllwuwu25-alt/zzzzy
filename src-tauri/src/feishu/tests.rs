@@ -288,3 +288,26 @@ fn write_ack_requires_matching_record_not_just_http_success() {
         json!({"record":{"record_id":"recOk123","fields":{"mn_id":"expected","mn_hash":"a"}}});
     assert!(super::media::confirmed_record(&good, "expected", "a").is_ok());
 }
+#[test]
+fn installation_device_id_is_stable_and_does_not_come_from_imported_notebook() {
+    let dir = std::env::temp_dir().join(format!(
+        "ctb-device-id-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    assert_eq!(
+        super::storage::device_id(&dir, "11111111-1111-4111-8111-111111111111").unwrap(),
+        "11111111-1111-4111-8111-111111111111"
+    );
+    assert_eq!(
+        super::storage::device_id(&dir, "22222222-2222-4222-8222-222222222222").unwrap(),
+        "11111111-1111-4111-8111-111111111111"
+    );
+    std::fs::write(dir.join("device.json"), b"corrupt").unwrap();
+    assert!(super::storage::device_id(&dir, "22222222-2222-4222-8222-222222222222").is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}

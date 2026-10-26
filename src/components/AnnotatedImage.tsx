@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { migrateImage, renderImageAsset } from '../lib/annotations'
 import { downloadCloudImage } from '../sync/controller'
+import { downloadDirectImage } from '../sync/byoc/controller'
+import { useNotebook } from '../store'
 import type { ImageAsset } from '../types'
 
 export function AnnotatedImage({ image, showMasks = true, alt, className }: { image: ImageAsset; showMasks?: boolean; alt: string; className?: string }) {
@@ -9,7 +11,7 @@ export function AnnotatedImage({ image, showMasks = true, alt, className }: { im
   const missing = image.dataUrl === 'data:image/png;base64,'
   const download = async () => {
     setBusy(true); setNotice('')
-    try { await downloadCloudImage(image.id) }
+    try { if(useNotebook.getState().byoc)await downloadDirectImage(image);else await downloadCloudImage(image.id) }
     catch (caught) { setNotice(caught instanceof Error ? caught.message : '原图下载失败，联网后可重试。') }
     finally { setBusy(false) }
   }
