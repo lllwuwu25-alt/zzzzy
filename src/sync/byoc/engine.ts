@@ -107,16 +107,38 @@ export class DirectRunner {
     }
   }
   async downloadAll(){
-    for(const hash of requiredImageHashes(this.storage.read()).keys())await this.downloadOne(hash)
+    const {key,connection}=this.scope(),required=requiredImageHashes(this.storage.read())
+    let pending:Record<string,string>={},pendingBytes=0
+    const flush=async()=>{
+      if(!Object.keys(pending).length)return
+      const completed=pending
+      await this.commit(key,n=>mergeDirectOperations({...n,byoc:{...n.byoc,assetCache:{...n.byoc.assetCache,...completed}}},[]))
+      pending={};pendingBytes=0
+    }
+    try{
+      for(const [hash,mime] of required){
+        this.guard(key);const state=this.storage.read().byoc!
+        if(state.assetCache[hash])continue
+        const ref=state.blobRefs[hash]
+        if(!ref||ref.mime!==mime)throw new DirectError('BLOB_MISSING','云端原图记录缺失，请重新同步或从备份恢复。')
+        if(pendingBytes+ref.size>8*1024*1024)await flush()
+        pending[hash]=await this.original(connection,ref,key);pendingBytes+=ref.size
+        if(Object.keys(pending).length>=10||pendingBytes>=8*1024*1024)await flush()
+      }
+      await flush()
+    }catch(error){await flush();throw error}
+  }
+  private async original(connection:ConnectionInfo,ref:BlobRef,key:string){
+    const bytes=await this.bytes(connection,ref,key)
+    let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
+    return `data:${ref.mime};base64,${btoa(binary)}`
   }
   async downloadOne(hash:string){
     const {key,connection}=this.scope(),state=this.storage.read().byoc!,mime=requiredImageHashes(this.storage.read()).get(hash)
     if(!mime)throw new DirectError('BLOB_MISSING','当前题库未引用这张原图。')
     if(state.assetCache[hash])return
     const ref=state.blobRefs[hash];if(!ref||ref.mime!==mime)throw new DirectError('BLOB_MISSING','云端原图记录缺失，请重新同步或从备份恢复。')
-    const bytes=await this.bytes(connection,ref,key)
-    let binary='';for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384))
-    const dataUrl=`data:${mime};base64,${btoa(binary)}`
+    const dataUrl=await this.original(connection,ref,key)
     await this.commit(key,n=>mergeDirectOperations({...n,byoc:{...n.byoc,assetCache:{...n.byoc.assetCache,[hash]:dataUrl}}},[]))
   }
 }

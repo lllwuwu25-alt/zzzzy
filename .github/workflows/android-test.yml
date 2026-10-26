@@ -1,4 +1,4 @@
-name: Android HONOR 90 test APK
+name: Feishu direct — HONOR 90 internal test APK
 
 on:
   push:
@@ -13,13 +13,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  native-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.0'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Prepare existing frontend assets
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Native persistence, licensing and Feishu boundary tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
   apk:
+    needs: native-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       VITE_ANDROID_TEST: 'true'
-      # Public URL only. App Secret and Feishu tokens must stay on the gateway.
-      VITE_SYNC_GATEWAY_URL: ${{ vars.SYNC_GATEWAY_URL }}
+      # Each owner enters their own App Secret after installation. No cloud credentials in CI.
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_DEV_STRIP: debuginfo
@@ -43,9 +69,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Validate public gateway configuration
-        run: |
-          node --input-type=module -e 'const value=process.env.VITE_SYNC_GATEWAY_URL;if(value){const u=new URL(value);if(u.protocol!=="https:"||u.username||u.password||u.search||u.hash||u.pathname!=="/")throw Error("SYNC_GATEWAY_URL must be a public HTTPS origin")}else console.log("No gateway configured: APK supports local testing only; no live sync claim.")'
       - name: Install and test existing application
         run: |
           npm ci --ignore-scripts
@@ -75,12 +98,17 @@ jobs:
           grep -q "targetSdkVersion:'35'" android-delivery/apk-inspection.txt
           grep -q "native-code: 'arm64-v8a'" android-delivery/apk-inspection.txt
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" >> android-delivery/apk-inspection.txt
-          cp "$APK" 'android-delivery/错题本-安卓测试版-HONOR90-Android15-arm64.apk'
+          grep -q "versionCode='11102'" android-delivery/apk-inspection.txt
+          cp "$APK" 'android-delivery/错题本-飞书直连内部验收-HONOR90-Android15-arm64.apk'
           cp docs/feishu-sync/android-test.md android-delivery/安装与测试说明.md
+          cp docs/feishu-sync/byoc-setup.md android-delivery/byoc-setup.md
+          cp docs/feishu-sync/byoc-permissions.md android-delivery/byoc-permissions.md
+          cp docs/feishu-sync/byoc-migration.md android-delivery/byoc-migration.md
+          cp docs/feishu-sync/byoc-verification.md android-delivery/byoc-verification.md
           (cd android-delivery && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: mistake-notebook-android-honor90-test-${{ github.run_number }}
+          name: mistake-notebook-feishu-direct-android-${{ github.run_number }}
           path: android-delivery/
           if-no-files-found: error
           retention-days: 30

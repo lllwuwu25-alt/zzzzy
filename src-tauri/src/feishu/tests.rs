@@ -311,3 +311,23 @@ fn installation_device_id_is_stable_and_does_not_come_from_imported_notebook() {
     assert!(super::storage::device_id(&dir, "22222222-2222-4222-8222-222222222222").is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+#[tokio::test]
+async fn token_endpoint_transient_failures_do_not_accuse_the_owner_of_wrong_credentials() {
+    for (status, remote_code, expected) in [
+        (429, 99991400, "RATE_LIMITED"),
+        (500, 20050, "REMOTE_UNAVAILABLE"),
+    ] {
+        let http = FakeHttp {
+            replies: Mutex::new(VecDeque::from([response(
+                status,
+                json!({"code":remote_code}),
+            )])),
+            requests: Mutex::new(vec![]),
+        };
+        let cache = TokenCache::default();
+        let api = Api::new("cli_example123", "own-secret", &http, &cache);
+        let error = api.check_token().await.unwrap_err();
+        assert_eq!(error.code, expected);
+        assert!(error.retryable);
+    }
+}

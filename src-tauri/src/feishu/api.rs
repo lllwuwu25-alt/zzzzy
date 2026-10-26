@@ -161,6 +161,26 @@ impl<'a, T: Transport> Api<'a, T> {
             }
         }
         let response=self.http.send(Request{url:"https://accounts.feishu.cn/oauth/v3/token".into(),method:"POST".into(),bearer:None,content_type:Some("application/json; charset=utf-8".into()),body:json!({"grant_type":"client_credentials","client_id":self.app_id,"client_secret":self.secret}).to_string().into_bytes()}).await?;
+        let remote_code = serde_json::from_slice::<Value>(&response.bytes)
+            .ok()
+            .and_then(|v| v.get("code").and_then(Value::as_i64));
+        if response.status == 429 || remote_code == Some(99991400) {
+            return Err(Failure {
+                retry_after: Some(response.retry_after.max(1).min(3600)),
+                ..Failure::new(
+                    "RATE_LIMITED",
+                    "飞书凭据服务暂时限流，请稍后重新检查，不必重置自己的密钥。",
+                    true,
+                )
+            });
+        }
+        if response.status >= 500 || remote_code == Some(20050) {
+            return Err(Failure::new(
+                "REMOTE_UNAVAILABLE",
+                "飞书凭据服务暂时不可用，请稍后重试。",
+                true,
+            ));
+        }
         let value: Value = serde_json::from_slice(&response.bytes)
             .map_err(|_| Failure::new("TOKEN_INVALID", "飞书凭据响应无效，请稍后重试。", true))?;
         if response.status != 200 || value.get("code").and_then(Value::as_i64).unwrap_or(-1) != 0 {

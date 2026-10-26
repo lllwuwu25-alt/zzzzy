@@ -23,6 +23,7 @@ try {
       if (command === 'write_app_notebook') { notebook = args.contents; window.__QA_WRITES__++; return null }
       if (command === 'get_license_status') return { state: 'development', canWrite: true, machineCode: null, platform: 'android', purchaseCode: null, licenseId: null, message: 'synthetic UI bridge' }
       if (command === 'get_ai_settings') return { enabled: false, hasKey: false, model: 'deepseek-flash' }
+      if (command === 'feishu_connections') return []
       if (command === 'pick_android_images') return { images: [{ name: 'UI测试.png', dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nS8AAAAASUVORK5CYII=' }], skipped: 0 }
       throw Error('Unexpected UI bridge command: ' + command)
     } }
@@ -31,7 +32,7 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   const noOverflow = async () => { if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error('Horizontal overflow at ' + width) }
   await page.goto(base.href, { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: '先测试本机录题与复习' }).click()
+  await page.getByRole('button', { name: '相册录题' }).waitFor()
   const capture = await page.getByRole('button', { name: '相册录题' }).boundingBox()
   if (!capture || capture.width < 80 || capture.height > 48) throw Error('Squeezed capture button: ' + JSON.stringify(capture))
   await page.getByRole('button', { name: '相册录题' }).click()

@@ -1,27 +1,13 @@
 import { describe,expect,it } from 'vitest'
 import { initialNotebook } from '../../data'
 import type { Notebook } from '../../types'
-import { attachDirect, type BlobRef, type DirectOperation } from './model'
-import { canonical } from './protocol'
-import { sha256,imageBytes } from './codec'
-import { DirectRunner, type DirectTransport, type DirectRow } from './engine'
-import { DirectError } from './client'
+import { attachDirect } from './model'
+import { imageBytes } from './codec'
+import { DirectRunner } from './engine'
+import { MemoryFeishu } from './testing/memory-transport'
 const c={version:1 as const,region:'feishu-cn' as const,appId:'cli_example123',libraryId:'11111111-1111-4111-8111-111111111111',appToken:'bascnExample123',tables:{operations:'tblOperations123',manifest:'tblManifest123'}}
 const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+kzxkAAAAASUVORK5CYII='
 function source(){return attachDirect({...structuredClone(initialNotebook),items:[{id:'question',status:'ready',exam:'',subject:'',chapter:'',question:'识别后的题干',questionType:'short-answer',answer:'答案',cause:'',note:'长'.repeat(20000),tags:[],images:[{id:'image',name:'原图',dataUrl:png,rotation:90,annotations:[{id:'mask',tool:'mask',color:'#000',width:2,points:[1,2,3,4]}],crop:{x:0,y:0,width:1,height:1},editorVersion:2}],createdAt:'2026-01-01',updatedAt:'2026-01-01',schedule:{due:'2026-01-01',stability:1,difficulty:5,reps:0,lapses:0}}]},c,'device-a')}
-class MemoryFeishu implements DirectTransport {
-  rows:DirectRow[]=[];files=new Map<string,{dataBase64:string;mime:string;hash:string}>();appends=0;uploads=0;loseAck=false;loop=false;corruptDownload=false
-  async scan(){return {rows:structuredClone(this.rows),hasMore:this.loop,pageToken:this.loop?'same':undefined}}
-  async upload(_c:unknown,hash:string,dataUrl:string){this.uploads++;const data=imageBytes(dataUrl);const ref={hash,fileToken:`box${hash}`,recordId:`rec${hash}`,mime:data.mime,size:data.bytes.length};this.files.set(ref.fileToken,{dataBase64:data.base64,mime:data.mime,hash});this.rows.push({kind:'blob',id:hash,hash,reference:ref});return ref}
-  async append(_c:unknown,op:DirectOperation){
-    this.appends++;const {hash,...body}=op;const bytes=new TextEncoder().encode(JSON.stringify({body:canonical(body),hash})),blobHash=sha256(bytes)
-    const ref:BlobRef={hash:blobHash,fileToken:`box${op.id.replaceAll('-','')}`,recordId:`rec${op.id.replaceAll('-','')}`,mime:'application/json',size:bytes.length}
-    this.files.set(ref.fileToken,{dataBase64:btoa(String.fromCharCode(...bytes)),mime:ref.mime,hash:blobHash});this.rows.push({kind:'operation',id:op.id,hash,reference:ref})
-    if(this.loseAck){this.loseAck=false;throw new DirectError('OUTCOME_UNKNOWN','响应丢失',true)}
-    return {id:op.id}
-  }
-  async download(_c:unknown,ref:BlobRef){const file=this.files.get(ref.fileToken);if(!file)throw new DirectError('BLOB_MISSING','缺少附件');return this.corruptDownload?{...file,dataBase64:'YWJj'}:file}
-}
 const storage=(value:Notebook)=>{let notebook=structuredClone(value);return {read:()=>notebook,commit:async(build:(n:Notebook)=>Notebook)=>{notebook=build(notebook)}}}
 describe('native-direct sync loop',()=>{
   it('publishes original before operation, preserves large editable data and downloads on another device',async()=>{
@@ -57,6 +43,17 @@ describe('native-direct sync loop',()=>{
     const b=storage(attachDirect(structuredClone(initialNotebook),c,'device-b')),runner=new DirectRunner(server,b);await runner.run()
     const hash=(Object.values(b.read().byoc!.operations).flatMap(op=>op.changes).find(c=>c.kind==='question')!.payload.images as Array<{blobHash:string}>)[0].blobHash
     await runner.downloadOne(hash);expect(b.read().items[0].images[0].dataUrl).toBe(png)
+  })
+  it('checkpoints bounded download batches and resumes after an interrupted original',async()=>{
+    const {byoc:_,...plain}=source();plain.items[0].images=Array.from({length:12},(_,i)=>({...plain.items[0].images[0],id:`image-${i}`,dataUrl:`data:image/png;base64,${btoa(atob(png.split(',')[1])+String.fromCharCode(i))}`}))
+    const server=new MemoryFeishu(),a=storage(attachDirect(plain,c,'a'));await new DirectRunner(server,a).run()
+    const b=storage(attachDirect(structuredClone(initialNotebook),c,'b')),runner=new DirectRunner(server,b);await runner.run()
+    let commits=0;const commit=b.commit;b.commit=async(build)=>{commits++;await commit(build)}
+    const download=server.download.bind(server);let originals=0
+    server.download=async(connection,ref)=>{if(ref.mime.startsWith('image/')&&++originals===12)throw Error('interrupted');return download(connection,ref)}
+    await expect(runner.downloadAll()).rejects.toThrow('interrupted')
+    expect(Object.keys(b.read().byoc!.assetCache)).toHaveLength(11);expect(commits).toBeLessThanOrEqual(2)
+    await runner.downloadAll();expect(Object.keys(b.read().byoc!.assetCache)).toHaveLength(12);expect(server.downloads).toBe(13)
   })
   it('does not report success when an operation references an absent image registry row',async()=>{
     const server=new MemoryFeishu(),a=storage(source());await new DirectRunner(server,a).run();server.rows=server.rows.filter(r=>r.kind==='operation')

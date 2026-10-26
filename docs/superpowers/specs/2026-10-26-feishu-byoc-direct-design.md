@@ -94,4 +94,4 @@
 - [创建多维表格](https://open.feishu.cn/document/server-docs/docs/bitable-v1/app/create)、[上传素材](https://open.feishu.cn/document/server-docs/docs/drive-v1/media/upload_all) 支持 tenant_access_token。已核对文档，不代表拥有者应用权限已批准或真实调用通过。
 - [更新记录](https://open.feishu.cn/document/server-docs/docs/bitable-v1/app-table-record/update) 的读写一致性参数不应被误认为业务 CAS 或跨记录事务。
 
-待用户批准的建议范围：手机也首次填写自己的密钥；二维码只传定位信息；云资源按自建应用管理、首版不保证个人云盘入口；不再承诺网关式强制远程设备撤销；先真实验证再交付新安装包。
+已批准范围：手机也首次填写自己的密钥；二维码只传定位信息；云资源按自建应用管理、首版不保证个人云盘入口；不再承诺网关式强制远程设备撤销。用户另已授权生成内部验收 APK 用于真实验证；这不代表授权公开发布或售卖。
