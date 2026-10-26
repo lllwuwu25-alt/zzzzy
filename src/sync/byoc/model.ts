@@ -9,7 +9,7 @@ export type EntityChange = { kind: EntityKind; id: string; parents: string[]; pa
 export type DirectOperation = { version: 1; id: string; deviceId: string; sequence: number; changes: EntityChange[]; hash: string }
 export type DirectConflict = { key: string; heads: string[] }
 export type BlobRef = { hash: string; fileToken: string; mime: string; size: number; recordId: string }
-export type DirectState = { version: 1; connection: ConnectionInfo; deviceId: string; sequence: number; paused: boolean; idMap: Record<string,string>; operations: Record<string,DirectOperation>; outbox: DirectOperation[]; heads: Record<string,string[]>; conflicts: DirectConflict[]; missingParents: string[]; assetCache: Record<string,string>; blobRefs: Record<string,BlobRef>; lastSuccess?: string; error?: string }
+export type DirectState = { version: 1; connection: ConnectionInfo; deviceId: string; sequence: number; paused: boolean; idMap: Record<string,string>; operations: Record<string,DirectOperation>; outbox: DirectOperation[]; heads: Record<string,string[]>; conflicts: DirectConflict[]; missingParents: string[]; assetCache: Record<string,string>; blobRefs: Record<string,BlobRef>; lastSuccess?: string; error?: string; retryAt?: number; retryCount?: number }
 export type DirectNotebook = Notebook & { byoc: DirectState }
 export const changeKey = (c: Pick<EntityChange,'kind'|'id'>) => `${c.kind}:${c.id}`
 const taxId='00000000-0000-4000-8000-000000000001', settingsId='00000000-0000-4000-8000-000000000002'
@@ -175,7 +175,7 @@ export function resolveDirectConflict(notebook: Notebook,key:string,choice:'loca
   return addOperation(n,changes)
 }
 export function validateDirectState(value: unknown): DirectState {
-  exact(value,['version','connection','deviceId','sequence','paused','idMap','operations','outbox','heads','conflicts','missingParents','assetCache','blobRefs','lastSuccess','error'])
+  exact(value,['version','connection','deviceId','sequence','paused','idMap','operations','outbox','heads','conflicts','missingParents','assetCache','blobRefs','lastSuccess','error','retryAt','retryCount'])
   if(!record(value) || value.version!==1 || !record(value.operations) || !Array.isArray(value.outbox) || !record(value.assetCache) || !record(value.blobRefs) || !record(value.idMap) || !Number.isSafeInteger(value.sequence) || typeof value.deviceId!=='string' || typeof value.paused!=='boolean')throw Error('DIRECT_INVALID_STATE')
   if(!record(value.heads)||!Array.isArray(value.conflicts)||!Array.isArray(value.missingParents)||value.missingParents.some(id=>!uuid(id)))throw Error('DIRECT_INVALID_STATE')
   for(const heads of Object.values(value.heads))if(!Array.isArray(heads)||heads.some(id=>!uuid(id)))throw Error('DIRECT_INVALID_STATE')

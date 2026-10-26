@@ -20,16 +20,25 @@ export function sha256(bytes: Uint8Array): string {
 }
 export const hashJson = (v: unknown) => sha256(new TextEncoder().encode(canonical(v)))
 export type WireImage = Omit<ImageAsset,'dataUrl'> & { blobHash: string; mime: string }
+const imageDigests = new Map<string,{mime:string;hash:string}>()
+let digestCacheChars=0
 export function imageBytes(dataUrl: string): { bytes: Uint8Array; mime: string; base64: string } {
   const m = /^data:(image\/(?:png|jpe?g|webp|gif|bmp));base64,([A-Za-z0-9+/]+={0,2})$/i.exec(dataUrl)
   if (!m) throw Error('DIRECT_IMAGE_MISSING')
-  const bytes = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))
+  const binary=atob(m[2]),bytes=new Uint8Array(binary.length)
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i)
   if (bytes.length > 25*1024*1024) throw Error('DIRECT_IMAGE_TOO_LARGE')
   return { bytes, mime: m[1].replace('image/jpg','image/jpeg'), base64: m[2] }
 }
 export function packImage(image: ImageAsset): WireImage {
-  const { dataUrl, ...metadata } = clone(image), { bytes, mime } = imageBytes(dataUrl)
-  return { ...metadata, mime, blobHash: sha256(bytes) }
+  const {dataUrl,...metadata}=image
+  let digest=imageDigests.get(dataUrl)
+  if(!digest){
+    const {bytes,mime}=imageBytes(dataUrl);digest={mime,hash:sha256(bytes)}
+    while(digestCacheChars+dataUrl.length>64*1024*1024&&imageDigests.size){const key=imageDigests.keys().next().value!;imageDigests.delete(key);digestCacheChars-=key.length}
+    if(dataUrl.length<=64*1024*1024){imageDigests.set(dataUrl,digest);digestCacheChars+=dataUrl.length}
+  }
+  return {...clone(metadata),mime:digest.mime,blobHash:digest.hash}
 }
 export function safePayload(value: unknown): void {
   if (Array.isArray(value)) { value.forEach(safePayload); return }
