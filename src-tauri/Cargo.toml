@@ -28,6 +28,7 @@ tokio-util = "0.7"
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
 ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std", "fast"] }
 sha2 = "0.10"
+fs2 = "=0.4.3"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
