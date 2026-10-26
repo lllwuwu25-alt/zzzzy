@@ -1,6 +1,8 @@
 import type { Annotation, ImageAsset, Mistake, Notebook, Rating, Review, Schedule, Taxonomy } from '../types'
 import { normalizeMistakeType } from './question-types'
 import { validateSyncState } from '../sync/model'
+import { validateDirectState } from '../sync/byoc/model'
+import { parseConnectionInfo } from '../sync/byoc/protocol'
 
 const ratings: Rating[] = ['again', 'hard', 'good', 'easy']
 const imageData = /^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i
@@ -69,6 +71,15 @@ export function parseNotebookBackup(value: unknown): Notebook {
     throw new Error('invalid-notebook-backup')
   }
   const notebook = value as unknown as Notebook
+  if (notebook.sync && notebook.byoc) throw new Error('ambiguous-sync-provider')
+  if (notebook.feishuConnection) parseConnectionInfo(notebook.feishuConnection)
+  if (notebook.localByocSpaces !== undefined) {
+    if (!record(notebook.localByocSpaces) || Object.keys(notebook.localByocSpaces).length > 100) throw new Error('invalid-direct-spaces')
+    for (const space of Object.values(notebook.localByocSpaces)) {
+      if (!record(space) || 'localByocSpaces' in space || 'localSyncSpaces' in space) throw new Error('invalid-direct-spaces')
+      parseNotebookBackup(space)
+    }
+  }
   if (notebook.localSyncSpaces !== undefined) {
     if (!record(notebook.localSyncSpaces) || Object.keys(notebook.localSyncSpaces).length > 100) throw new Error('invalid-local-sync-spaces')
     for (const space of Object.values(notebook.localSyncSpaces)) {
@@ -76,5 +87,5 @@ export function parseNotebookBackup(value: unknown): Notebook {
       parseNotebookBackup(space)
     }
   }
-  return { ...notebook, items: notebook.items.map(normalizeMistakeType), ...(notebook.sync === undefined ? {} : { sync: validateSyncState(notebook.sync) }) }
+  return { ...notebook, items: notebook.items.map(normalizeMistakeType), ...(notebook.sync === undefined ? {} : { sync: validateSyncState(notebook.sync) }), ...(notebook.byoc === undefined ? {} : { byoc: validateDirectState(notebook.byoc) }) }
 }

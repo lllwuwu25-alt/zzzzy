@@ -7,6 +7,8 @@ import { defaultTypeContent, normalizeMistakeType } from './lib/question-types'
 import { readWebNotebook, writeWebNotebook, migrateWebNotebook, writeWebSyncBackup } from './lib/web-notebook-storage'
 import { attachNotebook, prepareLocalCommit, type MaybeSyncNotebook } from './sync/model'
 import type { SyncIdentity } from './sync/protocol'
+import { attachDirect, prepareDirectCommit } from './sync/byoc/model'
+import { connectionKey, type ConnectionInfo } from './sync/byoc/protocol'
 import type { ImageAsset, Mistake, Notebook, QuestionType, Rating, Review, ReviewSettings, Schedule } from './types'
 
 const KEY = 'mistake-notebook-v1'
@@ -99,8 +101,9 @@ const queueMutation = (build: Mutation['build'], optimistic = false, requireWork
       const patch = build(committedState!)
       if (patch) {
         let next = { ...committedState!, ...patch }
-        if (!fromCloud && committedState!.sync) next = { ...next, ...prepareLocalCommit(core(committedState!), core(next)) }
-        if (backupFirst || (!committedState!.sync && next.sync)) {
+        if (!fromCloud && committedState!.byoc) next = { ...next, ...prepareDirectCommit(core(committedState!), core(next)) }
+        else if (!fromCloud && committedState!.sync) next = { ...next, ...prepareLocalCommit(core(committedState!), core(next)) }
+        if (backupFirst || (!committedState!.sync && next.sync) || (!committedState!.byoc && next.byoc)) {
           const backup = JSON.stringify(core(committedState!))
           if (isTauri()) await invoke('create_sync_backup', { contents: backup })
           else await writeWebSyncBackup(backup)
@@ -127,6 +130,9 @@ const core = (state: State): Notebook => ({
   workspacePath: state.workspacePath,
   workspaceUpdatedAt: state.workspaceUpdatedAt,
   sync: state.sync,
+  byoc: state.byoc,
+  feishuConnection: state.feishuConnection,
+  localByocSpaces: state.localByocSpaces,
   localSyncSpaces: state.localSyncSpaces,
 })
 
@@ -134,6 +140,24 @@ export const readSyncNotebook = (): MaybeSyncNotebook => core(useNotebook.getSta
 /** All remote applications/acks share the existing serialized durable commit lane. */
 export const transactSyncNotebook = (build: (notebook: MaybeSyncNotebook) => MaybeSyncNotebook) => queueMutation((state) => build(core(state)), false, false, true)
 export const attachCloudNotebook = (identity: SyncIdentity, deviceId: string) => transactSyncNotebook((notebook) => attachNotebook(notebook, identity, deviceId))
+export const transactDirectNotebook = (build: (notebook: Notebook) => Notebook) => queueMutation(state => build(core(state)), false, false, true)
+export const attachDirectNotebook = (connection: ConnectionInfo, deviceId: string) => transactDirectNotebook(notebook => attachDirect(notebook, connection, deviceId))
+export const switchDirectSpace = (connection: ConnectionInfo, deviceId: string) => queueMutation(state => {
+  const { localByocSpaces, localSyncSpaces: _, ...current } = core(state)
+  const oldKey = current.byoc ? connectionKey(current.byoc.connection) : current.sync ? `legacy:${JSON.stringify(current.sync.identity)}` : 'local'
+  const spaces = { ...localByocSpaces, [oldKey]: current }
+  const target = spaces[connectionKey(connection)] ?? { ...clone(initialNotebook), workspaceName: '飞书直连题库 · 本机副本', workspacePath: undefined, workspaceUpdatedAt: undefined }
+  const active = attachDirect(target, connection, deviceId)
+  return { ...active, sync: undefined, workspacePath: active.workspacePath, workspaceUpdatedAt: active.workspaceUpdatedAt, byoc: active.byoc, feishuConnection: connection, localByocSpaces: spaces, lastReview: undefined }
+}, false, false, true, true)
+export const migrateLegacyDirectNotebook = (connection: ConnectionInfo, deviceId: string) => queueMutation(state => {
+  const { localByocSpaces, localSyncSpaces: _, ...current } = core(state)
+  if (!current.sync || current.byoc) throw Error('DIRECT_LEGACY_MIGRATION_REQUIRED')
+  if (current.items.some(q => q.images.some(image => image.dataUrl.endsWith('base64,')))) throw Error('旧题库仍有未下载原图，请先恢复完整图片再迁移；原题库未被修改。')
+  const spaces = { ...localByocSpaces, [`legacy:${JSON.stringify(current.sync.identity)}`]: current }
+  const active = attachDirect({ ...current, sync: undefined }, connection, deviceId)
+  return { ...active, sync: undefined, feishuConnection: connection, localByocSpaces: spaces, lastReview: undefined }
+}, false, false, true, true)
 const spaceKey = (identity: SyncIdentity) => JSON.stringify([identity.environment, identity.accountId, identity.libraryId])
 /** Explicit account switch: archive A with its queue, activate B's own copy, never import A into B. */
 export const switchCloudSpace = (identity: SyncIdentity, deviceId: string) => queueMutation((state) => {
@@ -195,7 +219,7 @@ export const useNotebook = create<State>((_set, get) => ({
   restoreItem: (id) => get().updateItem(id, { status: 'ready', deletedAt: undefined }),
   purgeExpired: () => optimisticUpdate((state) => {
     // Keep synchronized tombstones and referenced originals until a future retention protocol exists.
-    if (state.sync) return
+    if (state.sync || state.byoc) return
     const cutoff = Date.now() - 30 * 86_400_000
     const next = { ...state, items: state.items.filter((item) => item.status !== 'trashed' || !item.deletedAt || new Date(item.deletedAt).getTime() > cutoff) }
     return next

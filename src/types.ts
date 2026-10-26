@@ -126,6 +126,8 @@ export type Notebook = {
   sync?: import('./sync/model').SyncState
   /** Optional client-direct sync; only public connection data, never credentials. */
   byoc?: import('./sync/byoc/model').DirectState
+  feishuConnection?: import('./sync/byoc/protocol').ConnectionInfo
+  localByocSpaces?: Record<string, Omit<Notebook, 'localSyncSpaces' | 'localByocSpaces'>>
   /** Locally archived account/library partitions; never part of a cloud payload or ordinary export. */
   localSyncSpaces?: Record<string, Omit<Notebook, 'localSyncSpaces'>>
 }

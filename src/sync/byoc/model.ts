@@ -8,7 +8,7 @@ export type EntityKind = 'question'|'review'|'taxonomy'|'settings'
 export type EntityChange = { kind: EntityKind; id: string; parents: string[]; payload: Record<string,unknown>; deleted?: boolean }
 export type DirectOperation = { version: 1; id: string; deviceId: string; sequence: number; changes: EntityChange[]; hash: string }
 export type DirectConflict = { key: string; heads: string[] }
-export type BlobRef = { hash: string; fileToken: string; mime: string; size: number; recordId?: string }
+export type BlobRef = { hash: string; fileToken: string; mime: string; size: number; recordId: string }
 export type DirectState = { version: 1; connection: ConnectionInfo; deviceId: string; sequence: number; paused: boolean; idMap: Record<string,string>; operations: Record<string,DirectOperation>; outbox: DirectOperation[]; heads: Record<string,string[]>; conflicts: DirectConflict[]; missingParents: string[]; assetCache: Record<string,string>; blobRefs: Record<string,BlobRef>; lastSuccess?: string; error?: string }
 export type DirectNotebook = Notebook & { byoc: DirectState }
 export const changeKey = (c: Pick<EntityChange,'kind'|'id'>) => `${c.kind}:${c.id}`
@@ -175,9 +175,16 @@ export function resolveDirectConflict(notebook: Notebook,key:string,choice:'loca
   return addOperation(n,changes)
 }
 export function validateDirectState(value: unknown): DirectState {
+  exact(value,['version','connection','deviceId','sequence','paused','idMap','operations','outbox','heads','conflicts','missingParents','assetCache','blobRefs','lastSuccess','error'])
   if(!record(value) || value.version!==1 || !record(value.operations) || !Array.isArray(value.outbox) || !record(value.assetCache) || !record(value.blobRefs) || !record(value.idMap) || !Number.isSafeInteger(value.sequence) || typeof value.deviceId!=='string' || typeof value.paused!=='boolean')throw Error('DIRECT_INVALID_STATE')
+  if(!record(value.heads)||!Array.isArray(value.conflicts)||!Array.isArray(value.missingParents)||value.missingParents.some(id=>!uuid(id)))throw Error('DIRECT_INVALID_STATE')
+  for(const heads of Object.values(value.heads))if(!Array.isArray(heads)||heads.some(id=>!uuid(id)))throw Error('DIRECT_INVALID_STATE')
+  for(const c of value.conflicts)if(!record(c)||typeof c.key!=='string'||!Array.isArray(c.heads)||c.heads.some(id=>!uuid(id)))throw Error('DIRECT_INVALID_STATE')
+  for(const id of Object.values(value.idMap))if(!uuid(id))throw Error('DIRECT_INVALID_STATE')
+  for(const [hash,data] of Object.entries(value.assetCache))if(!/^[a-f0-9]{64}$/.test(hash)||typeof data!=='string'||!/^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,/.test(data))throw Error('DIRECT_INVALID_STATE')
+  for(const [hash,ref] of Object.entries(value.blobRefs))if(!record(ref)||ref.hash!==hash||!/^[a-f0-9]{64}$/.test(hash)||typeof ref.fileToken!=='string'||typeof ref.recordId!=='string'||typeof ref.mime!=='string'||!Number.isSafeInteger(ref.size)||Number(ref.size)>25*1024*1024)throw Error('DIRECT_INVALID_STATE')
   parseConnectionInfo(value.connection)
   for(const [id,op] of Object.entries(value.operations)) if(parseOperation(op).id!==id)throw Error('DIRECT_INVALID_STATE')
-  for(const op of value.outbox)parseOperation(op)
-  return clone(value) as DirectState
+  for(const op of value.outbox){const parsed=parseOperation(op);if((value.operations[parsed.id] as DirectOperation|undefined)?.hash!==parsed.hash)throw Error('DIRECT_INVALID_STATE')}
+  return rebuild({...clone(initialNotebook),byoc:clone(value) as DirectState}).byoc
 }

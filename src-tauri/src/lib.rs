@@ -139,10 +139,8 @@ fn write_atomic(target: &Path, contents: &str) -> Result<(), String> {
     let mut file = fs::File::create(&temporary).map_err(|error| error.to_string())?;
     file.write_all(contents.as_bytes()).map_err(|error| error.to_string())?;
     file.sync_all().map_err(|error| error.to_string())?;
-    #[cfg(target_os = "windows")]
-    if target.exists() {
-        fs::remove_file(target).map_err(|error| error.to_string())?;
-    }
+    // std::fs::rename replaces an existing file on Windows too. Pre-deleting it
+    // creates a crash window where the original notebook/journal is lost.
     fs::rename(&temporary, target).map_err(|error| error.to_string())
 }
 
