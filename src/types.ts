@@ -124,6 +124,8 @@ export type Notebook = {
   workspaceUpdatedAt?: string
   /** Local-only coordination; developer credentials are never stored here. */
   sync?: import('./sync/model').SyncState
+  /** Optional client-direct sync; only public connection data, never credentials. */
+  byoc?: import('./sync/byoc/model').DirectState
   /** Locally archived account/library partitions; never part of a cloud payload or ordinary export. */
   localSyncSpaces?: Record<string, Omit<Notebook, 'localSyncSpaces'>>
 }
