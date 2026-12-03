@@ -24,6 +24,11 @@ test('test APK workflow never publishes a release or targets main', () => {
   assert.match(workflow, /packages: platform-tools/)
   assert.doesNotMatch(workflow, /contents: write|tauri-action|releaseName|tagName|gh release|branches:.*main/)
 })
+test('native CI generates the Windows resource icon before running Rust tests', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/android-test.yml', import.meta.url), 'utf8')
+  const native = workflow.split('  native-tests:')[1].split('\n  apk:')[0]
+  assert.match(native, /npm run tauri -- icon src-tauri\/icons\/icon\.png[\s\S]*cargo test/)
+})
 test('JavaScript and Rust Tauri stay on the same minor version', () => {
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'))
   const cargo = readFileSync(new URL('../src-tauri/Cargo.lock', import.meta.url), 'utf8')

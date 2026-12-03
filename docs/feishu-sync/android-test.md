@@ -4,7 +4,7 @@
 
 ## 下载和安装
 
-1. 打开本次独立测试分支的 GitHub Actions 成功运行，下载 **Artifacts → mistake-notebook-feishu-direct-android-运行编号**。GitHub 通常要求登录。
+1. 打开本次独立测试分支的 GitHub Actions 成功运行，下载 **Artifacts → mistake-notebook-feishu-direct-android-运行编号**。需要登录 GitHub。分支所在仓库是公开仓库，“内部验收”指用途，不等于 APK 有私有访问权限。
 2. 解压附件，安装 **错题本-飞书直连内部验收-HONOR90-Android15-arm64.apk**。不是源码 ZIP，也不是桌面安装包。
 3. 手机文件管理器打开 APK，按系统提示允许该来源安装。它是调试签名、独立内部测试应用，不是商店版，不可售卖。
 4. 应用打开后可直接本机录题与复习；需要同步时进入 **设置 → 飞书同步**。

@@ -30,6 +30,21 @@ describe('direct connection onboarding state machine',()=>{
     const c=await import('./controller');await c.joinDirectLibrary(info);expect(fake.joins).toBe(0);expect(c.useDirectCloud.getState().appId).toBe(info.appId)
     await c.checkDirectConnection(info.appId,'private-secret');expect(fake.joins).toBe(1);expect(fake.initializations).toBe(0);expect(c.useDirectCloud.getState().connection).toEqual(info)
   })
+  it('offers a restored backup locator without validating or attaching it automatically',async()=>{
+    const c=await import('./controller'),s=await import('../../store'),{initialNotebook}=await import('../../data')
+    await s.useNotebook.getState().addTypedCaptures([{images:[],questionType:'choice'}])
+    await s.useNotebook.getState().replaceNotebook({...initialNotebook,items:s.readSyncNotebook().items,feishuConnection:info})
+    await c.refreshDirectCloud()
+    expect(c.useDirectCloud.getState().connections).toContainEqual(info)
+    expect(fake.joins).toBe(0);expect(fake.initializations).toBe(0);expect(s.readSyncNotebook().byoc).toBeUndefined()
+    fake.hasSecret=true
+    await c.joinDirectLibrary(info)
+    expect(c.useDirectCloud.getState().preview).toMatchObject({switching:true,local:0})
+    await c.confirmDirectSync()
+    const n=s.readSyncNotebook()
+    expect(n.byoc?.connection).toEqual(info);expect(n.byoc?.outbox).toHaveLength(0)
+    expect(n.localByocSpaces?.local.items).toHaveLength(1)
+  })
   it('rejects malicious QR fields before any native join',async()=>{
     const c=await import('./controller');await c.joinDirectLibrary({...info,secret:'not-allowed'});expect(fake.joins).toBe(0);expect(c.useDirectCloud.getState().phase).toBe('error')
   })

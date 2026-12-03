@@ -37,6 +37,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
+          npm run tauri -- icon src-tauri/icons/icon.png
       - name: Native persistence, licensing and Feishu boundary tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
   apk:

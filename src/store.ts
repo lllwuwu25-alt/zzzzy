@@ -91,7 +91,7 @@ const publishPending = () => {
   }
   useNotebook.setState(projected)
 }
-const queueMutation = (build: Mutation['build'], optimistic = false, requireWorkspace = false, fromCloud = false, backupFirst = false) => {
+const queueMutation = (build: Mutation['build'], optimistic = false, requireWorkspace = false, fromCloud = false, backupFirst: boolean|((n:Notebook)=>boolean) = false) => {
   committedState ??= useNotebook.getState()
   const mutation = { build, optimistic }
   mutations.push(mutation)
@@ -103,7 +103,7 @@ const queueMutation = (build: Mutation['build'], optimistic = false, requireWork
         let next = { ...committedState!, ...patch }
         if (!fromCloud && committedState!.byoc) next = { ...next, ...prepareDirectCommit(core(committedState!), core(next)) }
         else if (!fromCloud && committedState!.sync) next = { ...next, ...prepareLocalCommit(core(committedState!), core(next)) }
-        if (backupFirst || (!committedState!.sync && next.sync) || (!committedState!.byoc && next.byoc)) {
+        if ((typeof backupFirst==='function'?backupFirst(core(committedState!)):backupFirst) || (!committedState!.sync && next.sync) || (!committedState!.byoc && next.byoc)) {
           const backup = JSON.stringify(core(committedState!))
           if (isTauri()) await invoke('create_sync_backup', { contents: backup })
           else await writeWebSyncBackup(backup)
@@ -148,7 +148,7 @@ export const switchDirectSpace = (connection: ConnectionInfo, deviceId: string) 
   const spaces = { ...localByocSpaces, [oldKey]: current }
   const target = spaces[connectionKey(connection)] ?? { ...clone(initialNotebook), workspaceName: '飞书直连题库 · 本机副本', workspacePath: undefined, workspaceUpdatedAt: undefined }
   const active = attachDirect(target, connection, deviceId)
-  return { ...active, sync: undefined, workspacePath: active.workspacePath, workspaceUpdatedAt: active.workspaceUpdatedAt, byoc: active.byoc, feishuConnection: connection, localByocSpaces: spaces, lastReview: undefined }
+  return { ...active, sync: undefined, workspacePath: active.workspacePath, workspaceUpdatedAt: active.workspaceUpdatedAt, byoc: active.byoc, feishuConnection: connection, localByocSpaces: spaces, localSyncSpaces: state.localSyncSpaces, lastReview: undefined }
 }, false, false, true, true)
 export const migrateLegacyDirectNotebook = (connection: ConnectionInfo, deviceId: string) => queueMutation(state => {
   const { localByocSpaces, localSyncSpaces: _, ...current } = core(state)
@@ -255,7 +255,21 @@ export const useNotebook = create<State>((_set, get) => ({
   },
   replaceNotebook: async (data) => {
     const migrated = normalizeNotebook(data)
-    await queueMutation(() => ({ ...migrated, lastReview: undefined }))
+    await queueMutation(state => {
+      const {localByocSpaces,localSyncSpaces,...current}=core(state)
+      const locator=migrated.byoc?.connection??migrated.feishuConnection
+      const spaces={...localByocSpaces}
+      if(current.byoc)spaces[connectionKey(current.byoc.connection)]=current
+      if(current.sync)spaces[`legacy:${JSON.stringify(current.sync.identity)}`]=current
+      return {
+        ...migrated,
+        byoc:undefined,sync:undefined,feishuConnection:locator,
+        localByocSpaces:spaces,localSyncSpaces,
+        workspacePath:current.byoc||current.sync?undefined:current.workspacePath,
+        workspaceUpdatedAt:current.byoc||current.sync?undefined:current.workspaceUpdatedAt,
+        lastReview:undefined,
+      }
+    },false,false,true,n=>Boolean(n.byoc||n.sync||n.items.length||n.reviews.length||n.taxonomy.exams.length||n.feishuConnection))
   },
   setWorkspace: async (path) => {
     const normalized = path.replace(/[\\/]+$/, '')

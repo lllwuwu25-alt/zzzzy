@@ -24,6 +24,18 @@ describe('BYOC durable notebook lane',()=>{
     await s.switchDirectSpace(other,'device-a');expect(s.readSyncNotebook().items).toHaveLength(0);expect(s.readSyncNotebook().byoc?.outbox).toHaveLength(0);expect(s.readSyncNotebook().workspacePath).toBeUndefined()
     await s.switchDirectSpace(connection,'device-a');expect(s.readSyncNotebook().items).toHaveLength(1);expect(JSON.stringify(s.readSyncNotebook().byoc)).toBe(original)
   })
+  it('restores a different library backup offline without enqueueing changes in the active library',async()=>{
+    const s=await import('../../store'),{initialNotebook}=await import('../../data'),{connectionKey}=await import('./protocol')
+    await s.attachDirectNotebook(connection,'device-a')
+    await s.useNotebook.getState().addTypedCaptures([{images:[],questionType:'short-answer'}])
+    const before=s.readSyncNotebook(),other={...connection,appToken:'bascnAnother',libraryId:'22222222-2222-4222-8222-222222222222'}
+    await s.useNotebook.getState().replaceNotebook({...initialNotebook,feishuConnection:other,items:[{...before.items[0],id:'backup-question',question:'来自另一份题库'}]})
+    const restored=s.readSyncNotebook()
+    expect(restored.items[0].id).toBe('backup-question')
+    expect(restored.byoc).toBeUndefined();expect(restored.feishuConnection).toEqual(other)
+    expect(restored.localByocSpaces?.[connectionKey(connection)]?.byoc).toEqual(before.byoc)
+    expect(JSON.parse(io.backups.at(-1)!).byoc.outbox).toEqual(before.byoc?.outbox)
+  })
   it('does not replace corrupt direct-sync state with an empty writable notebook',async()=>{
     const {initialNotebook}=await import('../../data');io.contents=JSON.stringify({...initialNotebook,byoc:{version:99}})
     const s=await import('../../store');await expect(s.hydrateNotebook()).rejects.toThrow();expect(io.writes).toHaveLength(0)

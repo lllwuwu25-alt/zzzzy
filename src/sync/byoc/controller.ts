@@ -23,11 +23,18 @@ function action(phase:DirectPhase,work:(check:()=>void)=>Promise<void>):Promise<
   active=task;return task
 }
 async function installationId(){return directInvoke<string>('feishu_device_id',{seed:crypto.randomUUID()})}
+function switchesSpace(n:Notebook,c:ConnectionInfo){
+  const key=connectionKey(c)
+  if(n.byoc)return connectionKey(n.byoc.connection)!==key
+  // A locator in a detached backup is recovery metadata, not proof of cloud
+  // entity identities. Rejoin without publishing the backup as new records.
+  return Boolean(n.localByocSpaces?.[key]||n.feishuConnection)
+}
 async function preview(connection:ConnectionInfo,check:()=>void){
   const id=await installationId();check()
   let scratch:Notebook=attachDirect(clone(initialNotebook),connection,id)
   await new DirectRunner(nativeDirectTransport(),{read:()=>scratch,commit:async build=>{check();scratch=build(scratch)}}).run();check()
-  const current=readSyncNotebook(),switching=Boolean(current.byoc&&connectionKey(current.byoc.connection)!==connectionKey(connection))
+  const current=readSyncNotebook(),switching=switchesSpace(current,connection)
   const target=switching?current.localByocSpaces?.[connectionKey(connection)]??initialNotebook:current
   useDirectCloud.setState({phase:'preview',connection,preview:{local:target.items.filter(q=>q.status!=='trashed').length,remote:scratch.items.filter(q=>q.status!=='trashed').length,images:target.items.reduce((n,q)=>n+q.images.length,0),switching,migration:Boolean(current.sync)}})
 }
@@ -55,15 +62,22 @@ export function confirmDirectSync(){return action('syncing',async check=>{
   const state=useDirectCloud.getState();if(!state.connection||!state.preview||!state.credentialReady)throw new DirectError('PREVIEW_REQUIRED','请先检查连接并预览首次同步。')
   const c=parseConnectionInfo(state.connection),deviceId=await installationId();check();const n=readSyncNotebook()
   if(n.sync)await migrateLegacyDirectNotebook(c,deviceId)
-  else if(n.byoc&&connectionKey(n.byoc.connection)!==connectionKey(c))await switchDirectSpace(c,deviceId)
+  else if(switchesSpace(n,c))await switchDirectSpace(c,deviceId)
   else await attachDirectNotebook(c,deviceId)
   check();await transactDirectNotebook(n=>({...n,byoc:{...n.byoc!,paused:false,error:undefined,retryAt:undefined,retryCount:0}}));check()
   useDirectCloud.setState({preview:undefined});await getRunner().run();check();useDirectCloud.setState({phase:'ready'})
 })}
 export function refreshDirectCloud(force=false){return action('checking',async check=>{
-  const connections=(await readDirectConnections()).map(parseConnectionInfo);check();useDirectCloud.setState({connections})
-  const c=readSyncNotebook().byoc?.connection
-  if(!c){useDirectCloud.setState({phase:'disconnected'});return}
+  const connections=(await readDirectConnections()).map(parseConnectionInfo);check()
+  const notebook=readSyncNotebook(),locator=notebook.feishuConnection
+  if(locator&&!connections.some(c=>canonical(c)===canonical(locator)))connections.unshift(locator)
+  useDirectCloud.setState({connections})
+  const c=notebook.byoc?.connection
+  if(!c){
+    const state=useDirectCloud.getState()
+    useDirectCloud.setState({phase:state.preview?'preview':state.credentialReady?'ready':'disconnected',appId:state.appId||locator?.appId||''})
+    return
+  }
   if(readSyncNotebook().byoc?.paused&&!force){useDirectCloud.setState({connection:c,appId:c.appId,phase:'paused',credentialReady:false});return}
   const status=await directInvoke<{hasSecret:boolean}>('feishu_credential_status',{appId:c.appId});check()
   if(!status.hasSecret){useDirectCloud.setState({connection:undefined,pendingConnection:c,appId:c.appId,phase:'disconnected',credentialReady:false});return}
@@ -84,6 +98,16 @@ export async function disconnectDirect(){
   ++generation;active=undefined
   await transactDirectNotebook(n=>n.byoc?{...n,byoc:{...n.byoc,paused:true}}:n)
   useDirectCloud.setState({phase:'disconnected',connection:undefined,pendingConnection:undefined,credentialReady:false,preview:undefined,error:undefined,busy:false})
+}
+export async function restoreDirectBusinessBackup(restore:()=>Promise<void>){
+  const version=++generation
+  useDirectCloud.setState({phase:'disconnected',connection:undefined,pendingConnection:undefined,credentialReady:false,preview:undefined,error:undefined,appId:'',busy:true})
+  const task=Promise.resolve().then(restore)
+  active=task
+  try{await task}finally{
+    if(active===task)active=undefined
+    if(version===generation)await refreshDirectCloud()
+  }
 }
 export function downloadDirectImages(){return action('syncing',async check=>{await getRunner().downloadAll();check();useDirectCloud.setState({phase:'ready'})})}
 export async function downloadDirectImage(image:ImageAsset){
